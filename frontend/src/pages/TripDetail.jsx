@@ -89,14 +89,15 @@ export default function TripDetail() {
   const placesById = useMemo(() => Object.fromEntries(destinations.map((d) => [d.id, d])), [destinations]);
   const usedIds = useMemo(() => new Set(trip?.days.flatMap((d) => d.items.map((i) => i.destinationId)) || []), [trip]);
 
-  const points = useMemo(() => {
-    if (!trip) return [];
-    return trip.days.flatMap((d, di) => (activeDay === 'all' || activeDay === di ? d.items : [])
-      .map((it, i) => placesById[it.destinationId] && ({ ...placesById[it.destinationId], title: placesById[it.destinationId].name, number: i + 1, day: di, color: dayColor(di) }))
-      .filter(Boolean));
-  }, [trip, placesById, activeDay]);
-
   const routeDay = activeDay === 'all' ? routeDayIndex : activeDay;
+  const points = useMemo(() => {
+    const day = trip?.days?.[routeDay];
+    if (!day) return [];
+    return day.items.map((item, index) => placesById[item.destinationId] && ({
+      ...placesById[item.destinationId], title: placesById[item.destinationId].name,
+      number: index + 1, day: routeDay, color: dayColor(routeDay),
+    })).filter(Boolean);
+  }, [trip, placesById, routeDay]);
   const routePlan = useMemo(() => {
     if (!trip?.days?.[routeDay]) return { start: trip?.start ?? null, points: [] };
     const origin = originForDay(trip, placesById, routeDay);
@@ -105,6 +106,10 @@ export default function TripDetail() {
       .filter((place) => Number.isFinite(place?.lat) && Number.isFinite(place?.lng));
     return { start: origin, points: [origin, ...destinationsForDay].filter((place) => Number.isFinite(place?.lat) && Number.isFinite(place?.lng)) };
   }, [trip, placesById, routeDay]);
+
+  useEffect(() => {
+    if (activeId && !points.some((point) => point.id === activeId)) setActiveId(null);
+  }, [activeId, points]);
 
   useEffect(() => {
     let current = true;
@@ -140,7 +145,13 @@ export default function TripDetail() {
   const editDay = (di, fn) => persistDays(trip.days.map((d, i) => (i === di ? { ...d, items: fn([...d.items]) } : d)));
 
   const actions = {
-    select: (pid) => setActiveId(pid),
+    select: (pid) => {
+      if (activeDay === 'all') {
+        const dayIndex = trip.days.findIndex((day) => day.items.some((item) => item.destinationId === pid));
+        if (dayIndex >= 0) setRouteDayIndex(dayIndex);
+      }
+      setActiveId(pid);
+    },
     move: (di, idx, dir) => editDay(di, (items) => { const j = idx + dir; [items[idx], items[j]] = [items[j], items[idx]]; return items; }),
     remove: (di, idx) => editDay(di, (items) => items.filter((_, i) => i !== idx)),
     moveToDay: (di, idx, target) => {
@@ -219,7 +230,7 @@ export default function TripDetail() {
       <div className="-mx-4 mt-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist">
         <button type="button" role="tab" aria-selected={activeDay === 'all'} className={tabCls(activeDay === 'all')} onClick={() => setActiveDay('all')}>{t.trip.allDays}</button>
         {trip.days.map((d, i) => (
-          <button key={i} type="button" role="tab" aria-selected={activeDay === i} className={tabCls(activeDay === i)} onClick={() => { setActiveDay(i); setRouteDayIndex(i); }}>
+          <button key={i} type="button" role="tab" aria-selected={activeDay === i} className={tabCls(activeDay === i)} onClick={() => { setActiveId(null); setActiveDay(i); setRouteDayIndex(i); }}>
             <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: dayColor(i) }} aria-hidden="true" />
             {t.trip.dayLabel(d.dayNumber)}
           </button>
@@ -243,11 +254,11 @@ export default function TripDetail() {
                 </div>
                 <label className="sr-only" htmlFor="route-day">{t.trip.routeDay}</label>
                 <select id="route-day" className="min-h-10 max-w-full rounded-xl border border-garis bg-white px-3 py-2 text-sm font-semibold text-tinta" value={routeDay}
-                  onChange={(event) => { const nextDay = Number(event.target.value); setRouteDayIndex(nextDay); if (activeDay !== 'all') setActiveDay(nextDay); }}>
+                  onChange={(event) => { const nextDay = Number(event.target.value); setActiveId(null); setRouteDayIndex(nextDay); if (activeDay !== 'all') setActiveDay(nextDay); }}>
                   {trip.days.map((day, index) => <option key={index} value={index}>{t.trip.dayLabel(day.dayNumber)}</option>)}
                 </select>
               </div>
-              <TripMap className="h-[19rem] rounded-none border-0 sm:h-[24rem] lg:h-[min(58vh,38rem)]" points={points} start={activeDay === 'all' ? trip.start : routePlan.start}
+              <TripMap className="h-[19rem] rounded-none border-0 sm:h-[24rem] lg:h-[min(58vh,38rem)]" points={points} start={routePlan.start}
                 activeId={activeId} onSelect={setActiveId} routeGeometry={routeResult?.geometry} />
               <div className="grid min-h-[5.5rem] gap-3 px-4 py-4 sm:grid-cols-2 sm:px-5">
                 {routeLoading ? <p className="col-span-full flex items-center gap-2 text-sm font-medium text-abu" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />{t.trip.routeLoading}</p> : routeResult ? (
