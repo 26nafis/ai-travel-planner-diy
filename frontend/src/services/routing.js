@@ -29,6 +29,20 @@ function retryDelay(retryAfter) {
   return Math.max(REQUEST_GAP_MS, Number.isFinite(requestedMs) ? requestedMs : 1600);
 }
 
+function stepGeometry(leg) {
+  const coordinates = [];
+  for (const step of leg.steps || []) {
+    const segment = step.geometry?.coordinates;
+    if (!Array.isArray(segment)) continue;
+    segment.forEach((point, index) => {
+      const previous = coordinates.at(-1);
+      if (index === 0 && previous && previous[0] === point[0] && previous[1] === point[1]) return;
+      coordinates.push(point);
+    });
+  }
+  return coordinates.length >= 2 ? { type: 'LineString', coordinates } : null;
+}
+
 async function requestRoute(url) {
   let attempt = 0;
   while (attempt <= MAX_TRANSIENT_RETRIES) {
@@ -71,19 +85,35 @@ export function getDrivingRoute(points) {
 
   const request = queue.then(async () => {
     const path = points.map(({ lat, lng }) => `${lng},${lat}`).join(';');
-    const url = `${OSRM_BASE_URL}/${path}?overview=full&geometries=geojson&steps=false&alternatives=false`;
+    const url = `${OSRM_BASE_URL}/${path}?overview=false&geometries=geojson&steps=true&alternatives=false`;
     const payload = await requestRoute(url);
     const route = payload.routes?.[0];
-    if (payload.code !== 'Ok' || route?.geometry?.type !== 'LineString'
-      || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2
-      || !Number.isFinite(route.distance) || route.distance < 0
-      || !Number.isFinite(route.duration) || route.duration < 0) {
+    const waypoints = payload.waypoints;
+    const legs = route?.legs;
+    if (payload.code !== 'Ok' || !Number.isFinite(route?.distance) || route.distance < 0
+      || !Number.isFinite(route.duration) || route.duration < 0
+      || !Array.isArray(legs) || legs.length !== points.length - 1
+      || !Array.isArray(waypoints) || waypoints.length !== points.length
+      || legs.some((leg) => !Number.isFinite(leg.distance) || leg.distance < 0
+        || !Number.isFinite(leg.duration) || leg.duration < 0)
+      || waypoints.some((waypoint) => !Array.isArray(waypoint.location) || waypoint.location.length !== 2
+        || !Number.isFinite(waypoint.distance) || waypoint.distance < 0)) {
       throw new Error('Rute jalan untuk titik ini tidak ditemukan.');
     }
     return {
-      geometry: route.geometry,
       distanceKm: route.distance / 1000,
+      durationSeconds: route.duration,
       durationMinutes: Math.round(route.duration / 60),
+      waypoints: waypoints.map((waypoint) => ({
+        location: waypoint.location,
+        distanceMeters: waypoint.distance,
+        name: waypoint.name || '',
+      })),
+      legs: legs.map((leg) => ({
+        distanceMeters: leg.distance,
+        durationSeconds: leg.duration,
+        geometry: stepGeometry(leg),
+      })),
     };
   });
 

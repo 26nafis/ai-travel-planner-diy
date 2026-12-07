@@ -8,7 +8,15 @@ function reasonText(t, r) {
   return t.trip.reasons[r];
 }
 
-function Stop({ item, place, index, isFirst, isLast, color, active, dayIndex, totalDays, actions }) {
+function formatDuration(seconds, lang) {
+  const minutes = seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
+  if (minutes < 60) return lang === 'id' ? `${minutes} mnt` : `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return lang === 'id' ? `${hours} jam ${remainder} mnt` : `${hours} h ${remainder} min`;
+}
+
+function Stop({ item, place, index, isFirst, isLast, color, active, dayIndex, totalDays, actions, routeLeg }) {
   const { t, lang } = useLang();
   const reasons = (item.reasons || []).map((r) => reasonText(t, r)).filter(Boolean);
   const iconBtn = 'grid min-h-11 min-w-11 place-items-center rounded-full text-abu hover:bg-primary-50 hover:text-primary disabled:opacity-30 disabled:hover:bg-transparent sm:h-9 sm:w-9';
@@ -40,6 +48,24 @@ function Stop({ item, place, index, isFirst, isLast, color, active, dayIndex, to
         </div>
 
         <p className="mt-3 max-w-prose text-[15px] leading-relaxed">{place.desc?.[lang] || place.desc?.id}</p>
+
+        {routeLeg && (
+          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-primary-50 px-3 py-2 text-xs leading-5 text-primary-700 sm:text-sm">
+            <Navigation size={14} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{lang === 'id' ? `Dari ${routeLeg.originLabel}` : `From ${routeLeg.originLabel}`}</span>
+            <span aria-hidden="true">·</span>
+            <span>{new Intl.NumberFormat(lang === 'id' ? 'id-ID' : 'en-GB', { maximumFractionDigits: 1 }).format(routeLeg.distanceKm)} km</span>
+            <span aria-hidden="true">·</span>
+            <span>~{formatDuration(routeLeg.durationSeconds, lang)}</span>
+          </div>
+        )}
+        {routeLeg && Math.max(routeLeg.originSnapDistanceMeters, routeLeg.destinationSnapDistanceMeters) >= 100 && (
+          <p className="mt-2 text-xs leading-5 text-amber-800">
+            {lang === 'id'
+              ? `Titik rute menempel ke jalan ${Math.round(Math.max(routeLeg.originSnapDistanceMeters, routeLeg.destinationSnapDistanceMeters))} m dari koordinat tempat; estimasi mungkin kurang presisi.`
+              : `The route snaps to a road ${Math.round(Math.max(routeLeg.originSnapDistanceMeters, routeLeg.destinationSnapDistanceMeters))} m from a place coordinate; this estimate may be less precise.`}
+          </p>
+        )}
 
         <p className="mt-3 flex items-center gap-1.5 text-sm text-abu">
           <Clock size={15} /> {place.hours ? `${t.trip.hours}: ${place.hours}` : t.trip.hoursUnknown}
@@ -73,7 +99,7 @@ function Stop({ item, place, index, isFirst, isLast, color, active, dayIndex, to
   );
 }
 
-export default function DayTimeline({ day, dayIndex, totalDays, placesById, color, activeId, busy, actions, start }) {
+export default function DayTimeline({ day, dayIndex, totalDays, placesById, color, activeId, busy, actions, start, routeLegsByDestination, routeSummary }) {
   const { t, lang } = useLang();
   return (
     <section aria-labelledby={`day-${dayIndex}`} className="mb-10">
@@ -91,6 +117,16 @@ export default function DayTimeline({ day, dayIndex, totalDays, placesById, colo
         </div>
       </div>
 
+      {routeSummary && day.items.length > 0 && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-abu" aria-label={lang === 'id' ? 'Ringkasan rute hari ini' : 'Route summary for this day'}>
+          <Navigation size={15} className="shrink-0 text-primary" aria-hidden="true" />
+          <span>{new Intl.NumberFormat(lang === 'id' ? 'id-ID' : 'en-GB', { maximumFractionDigits: 1 }).format(routeSummary.distanceKm)} km</span>
+          <span aria-hidden="true">·</span>
+          <span>~{formatDuration(routeSummary.durationSeconds, lang)}</span>
+          <span className="font-normal">{lang === 'id' ? 'total berkendara' : 'total driving'}</span>
+        </p>
+      )}
+
       {day.items.length === 0 ? (
         <p className="rounded-xl border border-dashed border-garis px-5 py-6 text-sm text-abu">{t.trip.emptyDay}</p>
       ) : (
@@ -100,6 +136,7 @@ export default function DayTimeline({ day, dayIndex, totalDays, placesById, colo
             if (!place) return null; // tempat di luar dataset tidak ditampilkan
             return (
               <Stop key={item.destinationId} item={item} place={place} index={i} color={color}
+                routeLeg={routeLegsByDestination?.[place.id]}
                 isFirst={i === 0} isLast={i === day.items.length - 1} active={activeId === place.id}
                 dayIndex={dayIndex} totalDays={totalDays}
                 actions={{
