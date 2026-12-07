@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { useLang } from '../i18n/LanguageContext.jsx';
@@ -22,6 +22,15 @@ function LangSwitch() {
 export default function Header() {
   const { t } = useLang();
   const [open, setOpen] = useState(false);
+  const menuButtonRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') { setOpen(false); menuButtonRef.current?.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   const linkCls = ({ isActive }) => `flex min-h-11 items-center rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${isActive ? 'bg-primary-50 text-primary-800' : 'text-abu hover:bg-surface hover:text-tinta'}`;
 
   return (
@@ -41,13 +50,13 @@ export default function Header() {
           <LangSwitch />
         </div>
 
-        <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-garis bg-white text-tinta md:hidden" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={t.nav.menu}>
+        <button ref={menuButtonRef} type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-garis bg-white text-tinta md:hidden" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={t.nav.menu}>
           {open ? <X /> : <Menu />}
         </button>
       </div>
 
       {open && (
-        <div className="border-t border-garis bg-paper px-4 pb-5 pt-3 shadow-card md:hidden">
+        <div id="mobile-navigation" className="border-t border-garis bg-paper px-4 pb-5 pt-3 shadow-card md:hidden">
           <div className="mx-auto flex max-w-7xl flex-col gap-1" onClick={() => setOpen(false)}>
             <NavLink to="/rencanakan" className={linkCls}>{t.nav.plan}</NavLink>
             <NavLink to="/perjalanan" className={linkCls}>{t.nav.trips}</NavLink>

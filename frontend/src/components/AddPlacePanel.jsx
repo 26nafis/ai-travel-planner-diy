@@ -21,8 +21,8 @@ export default function AddPlacePanel({ open, dayNumber, destinations, usedIds, 
 
   return (
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} aria-labelledby="add-title"
-      className="m-0 ml-auto h-full max-h-none w-full max-w-md bg-surface p-0 text-tinta backdrop:bg-tinta/40 sm:rounded-l-2xl">
-      <div className="flex h-full flex-col" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+      className="m-0 ml-auto h-[100dvh] max-h-[100dvh] w-full max-w-md bg-surface p-0 text-tinta backdrop:bg-tinta/40 sm:rounded-l-2xl">
+      <div className="flex h-full min-h-0 flex-col" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         <div className="flex items-center justify-between border-b border-garis px-5 py-4">
           <h2 id="add-title" className="text-lg font-extrabold">{t.trip.addTo(dayNumber)}</h2>
           <button className="grid min-h-11 min-w-11 place-items-center rounded-full hover:bg-white" onClick={onClose} aria-label={t.trip.cancel}><X /></button>
@@ -38,7 +38,7 @@ export default function AddPlacePanel({ open, dayNumber, destinations, usedIds, 
             ))}
           </div>
         </div>
-        <ul className="flex-1 divide-y divide-garis overflow-y-auto">
+        <ul className="min-h-0 flex-1 divide-y divide-garis overflow-y-auto overscroll-contain">
           {list.map((d) => (
             <li key={d.id} className="flex items-start gap-3 px-5 py-4">
               <div className="min-w-0 flex-1">

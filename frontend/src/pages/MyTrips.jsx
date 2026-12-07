@@ -73,10 +73,10 @@ export default function MyTrips() {
             return (
               <li key={tr.id} className="surface-panel flex min-w-0 flex-col p-5 transition-transform duration-200 hover:-translate-y-0.5 sm:p-6">
                 <div className="mb-5 flex items-center justify-between gap-3">
-                  <div className="flex gap-1.5" aria-hidden="true">
+                  <div className="flex min-w-0 flex-wrap gap-1.5" aria-hidden="true">
                     {tr.days.slice(0, 7).map((_, i) => <span key={i} className="h-2 w-7 rounded-full" style={{ background: dayColor(i) }} />)}
                   </div>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-abu"><CalendarDays size={14} /> {tr.durationDays} {t.plan.days}</span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-abu"><CalendarDays size={14} /> {tr.durationDays} {t.plan.days}</span>
                 </div>
                 <Link to={`/perjalanan/${tr.id}`} className="min-w-0 flex-1 rounded-md">
                   <p className="line-clamp-2 text-xl font-bold leading-snug text-tinta hover:text-primary">{tr.title || t.trip.defaultTitle(tr.durationDays)}</p>

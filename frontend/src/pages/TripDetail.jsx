@@ -13,12 +13,37 @@ import { getDrivingRoute } from '../services/routing.js';
 
 function originForDay(trip, placesById, dayIndex) {
   if (dayIndex === 0) return trip.start;
-  const previousStops = trip.days[dayIndex - 1]?.items || [];
-  for (let index = previousStops.length - 1; index >= 0; index -= 1) {
-    const place = placesById[previousStops[index].destinationId];
-    if (Number.isFinite(place?.lat) && Number.isFinite(place?.lng)) return { ...place, label: place.name };
+  for (let previousDay = dayIndex - 1; previousDay >= 0; previousDay -= 1) {
+    const previousStops = trip.days[previousDay]?.items || [];
+    for (let index = previousStops.length - 1; index >= 0; index -= 1) {
+      const place = placesById[previousStops[index].destinationId];
+      if (Number.isFinite(place?.lat) && Number.isFinite(place?.lng)) return { ...place, label: place.name };
+    }
   }
   return trip.start;
+}
+
+function formatDuration(seconds) {
+  const minutes = seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+function hasRouteCoordinates(place) {
+  return Number.isFinite(place?.lat) && Number.isFinite(place?.lng);
+}
+
+function joinLegGeometry(legs) {
+  const coordinates = [];
+  legs.forEach((leg) => {
+    const segment = leg.geometry?.coordinates;
+    if (!Array.isArray(segment)) return;
+    segment.forEach((point, index) => {
+      const previous = coordinates.at(-1);
+      if (index === 0 && previous && previous[0] === point[0] && previous[1] === point[1]) return;
+      coordinates.push(point);
+    });
+  });
+  return coordinates.length >= 2 ? { type: 'LineString', coordinates } : null;
 }
 
 function TripDetailLoadingState({ label }) {
@@ -89,39 +114,87 @@ export default function TripDetail() {
   const placesById = useMemo(() => Object.fromEntries(destinations.map((d) => [d.id, d])), [destinations]);
   const usedIds = useMemo(() => new Set(trip?.days.flatMap((d) => d.items.map((i) => i.destinationId)) || []), [trip]);
 
-  const points = useMemo(() => {
-    if (!trip) return [];
-    return trip.days.flatMap((d, di) => (activeDay === 'all' || activeDay === di ? d.items : [])
-      .map((it, i) => placesById[it.destinationId] && ({ ...placesById[it.destinationId], title: placesById[it.destinationId].name, number: i + 1, day: di, color: dayColor(di) }))
-      .filter(Boolean));
-  }, [trip, placesById, activeDay]);
-
   const routeDay = activeDay === 'all' ? routeDayIndex : activeDay;
-  const routePlan = useMemo(() => {
-    if (!trip?.days?.[routeDay]) return { start: trip?.start ?? null, points: [] };
-    const origin = originForDay(trip, placesById, routeDay);
-    const destinationsForDay = trip.days[routeDay].items
-      .map((item) => placesById[item.destinationId])
-      .filter((place) => Number.isFinite(place?.lat) && Number.isFinite(place?.lng));
-    return { start: origin, points: [origin, ...destinationsForDay].filter((place) => Number.isFinite(place?.lat) && Number.isFinite(place?.lng)) };
+  const points = useMemo(() => {
+    const day = trip?.days?.[routeDay];
+    if (!day) return [];
+    return day.items.map((item, index) => placesById[item.destinationId] && ({
+      ...placesById[item.destinationId], title: placesById[item.destinationId].name,
+      number: index + 1, day: routeDay, color: dayColor(routeDay),
+    })).filter(Boolean);
   }, [trip, placesById, routeDay]);
+  const tripRoutePlan = useMemo(() => {
+    if (!trip?.days?.length || !hasRouteCoordinates(trip.start)) return { points: [], days: [] };
+    const points = [{ ...trip.start, label: trip.start.label || 'Starting point' }];
+    const days = trip.days.map((day, dayIndex) => {
+      const legs = [];
+      day.items.forEach((item) => {
+        const place = placesById[item.destinationId];
+        if (!hasRouteCoordinates(place)) return;
+        const origin = points.at(-1);
+        legs.push({
+          destinationId: place.id,
+          originLabel: origin.label || origin.name || '',
+          routeLegIndex: points.length - 1,
+          originWaypointIndex: points.length - 1,
+          destinationWaypointIndex: points.length,
+        });
+        points.push({ ...place, label: place.name });
+      });
+      return { dayIndex, legs };
+    });
+    return { points, days };
+  }, [trip?.days, trip?.start, placesById]);
+
+  const dayRoutes = useMemo(() => {
+    if (!routeResult) return [];
+    return tripRoutePlan.days.map(({ legs }) => {
+      const estimates = legs.map((legPlan) => {
+        const routeLeg = routeResult.legs[legPlan.routeLegIndex];
+        const originWaypoint = routeResult.waypoints[legPlan.originWaypointIndex];
+        const destinationWaypoint = routeResult.waypoints[legPlan.destinationWaypointIndex];
+        if (!routeLeg || !destinationWaypoint) return null;
+        return {
+          destinationId: legPlan.destinationId,
+          originLabel: legPlan.originLabel,
+          distanceKm: routeLeg.distanceMeters / 1000,
+          durationSeconds: routeLeg.durationSeconds,
+          geometry: routeLeg.geometry,
+          originSnapDistanceMeters: originWaypoint?.distanceMeters ?? 0,
+          destinationSnapDistanceMeters: destinationWaypoint.distanceMeters,
+        };
+      }).filter(Boolean);
+      if (estimates.length === 0) return null;
+      return {
+        legsByDestination: Object.fromEntries(estimates.map((estimate) => [estimate.destinationId, estimate])),
+        distanceKm: estimates.reduce((total, estimate) => total + estimate.distanceKm, 0),
+        durationSeconds: estimates.reduce((total, estimate) => total + estimate.durationSeconds, 0),
+        geometry: joinLegGeometry(estimates),
+      };
+    });
+  }, [routeResult, tripRoutePlan]);
+  const selectedDayRoute = dayRoutes[routeDay];
+
+  useEffect(() => {
+    if (activeId && !points.some((point) => point.id === activeId)) setActiveId(null);
+  }, [activeId, points]);
 
   useEffect(() => {
     let current = true;
     setRouteResult(null);
     setRouteError(null);
-    if (routePlan.points.length < 2) {
+    if (tripRoutePlan.points.length < 2) {
       setRouteLoading(false);
       setRouteError(t.trip.routeTooShort);
       return () => { current = false; };
     }
     setRouteLoading(true);
-    getDrivingRoute(routePlan.points)
+    getDrivingRoute(tripRoutePlan.points)
       .then((result) => { if (current) setRouteResult(result); })
       .catch(() => { if (current) setRouteError(t.trip.routeUnavailable); })
       .finally(() => { if (current) setRouteLoading(false); });
     return () => { current = false; };
-  }, [routePlan, t]);
+  }, [tripRoutePlan, t]);
 
   if (loadError) return (
     <div className="mx-auto max-w-xl px-4 py-20 text-center">
@@ -140,7 +213,13 @@ export default function TripDetail() {
   const editDay = (di, fn) => persistDays(trip.days.map((d, i) => (i === di ? { ...d, items: fn([...d.items]) } : d)));
 
   const actions = {
-    select: (pid) => setActiveId(pid),
+    select: (pid) => {
+      if (activeDay === 'all') {
+        const dayIndex = trip.days.findIndex((day) => day.items.some((item) => item.destinationId === pid));
+        if (dayIndex >= 0) setRouteDayIndex(dayIndex);
+      }
+      setActiveId(pid);
+    },
     move: (di, idx, dir) => editDay(di, (items) => { const j = idx + dir; [items[idx], items[j]] = [items[j], items[idx]]; return items; }),
     remove: (di, idx) => editDay(di, (items) => items.filter((_, i) => i !== idx)),
     moveToDay: (di, idx, target) => {
@@ -219,7 +298,7 @@ export default function TripDetail() {
       <div className="-mx-4 mt-6 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="tablist">
         <button type="button" role="tab" aria-selected={activeDay === 'all'} className={tabCls(activeDay === 'all')} onClick={() => setActiveDay('all')}>{t.trip.allDays}</button>
         {trip.days.map((d, i) => (
-          <button key={i} type="button" role="tab" aria-selected={activeDay === i} className={tabCls(activeDay === i)} onClick={() => { setActiveDay(i); setRouteDayIndex(i); }}>
+          <button key={i} type="button" role="tab" aria-selected={activeDay === i} className={tabCls(activeDay === i)} onClick={() => { setActiveId(null); setActiveDay(i); setRouteDayIndex(i); }}>
             <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: dayColor(i) }} aria-hidden="true" />
             {t.trip.dayLabel(d.dayNumber)}
           </button>
@@ -230,6 +309,7 @@ export default function TripDetail() {
         <div className="order-2 lg:order-1">
           {visibleDays.map(({ d, i }) => (
             <DayTimeline key={i} day={d} dayIndex={i} totalDays={trip.days.length} placesById={placesById} start={originForDay(trip, placesById, i)}
+              routeLegsByDestination={dayRoutes[i]?.legsByDestination} routeSummary={dayRoutes[i]}
               color={dayColor(i)} activeId={activeId} busy={busy === i} actions={actions} />
           ))}
         </div>
@@ -243,19 +323,19 @@ export default function TripDetail() {
                 </div>
                 <label className="sr-only" htmlFor="route-day">{t.trip.routeDay}</label>
                 <select id="route-day" className="min-h-10 max-w-full rounded-xl border border-garis bg-white px-3 py-2 text-sm font-semibold text-tinta" value={routeDay}
-                  onChange={(event) => { const nextDay = Number(event.target.value); setRouteDayIndex(nextDay); if (activeDay !== 'all') setActiveDay(nextDay); }}>
+                  onChange={(event) => { const nextDay = Number(event.target.value); setActiveId(null); setRouteDayIndex(nextDay); if (activeDay !== 'all') setActiveDay(nextDay); }}>
                   {trip.days.map((day, index) => <option key={index} value={index}>{t.trip.dayLabel(day.dayNumber)}</option>)}
                 </select>
               </div>
-              <TripMap className="h-[19rem] rounded-none border-0 sm:h-[24rem] lg:h-[min(58vh,38rem)]" points={points} start={activeDay === 'all' ? trip.start : routePlan.start}
-                activeId={activeId} onSelect={setActiveId} routeGeometry={routeResult?.geometry} />
+              <TripMap className="h-[19rem] rounded-none border-0 sm:h-[24rem] lg:h-[min(58vh,38rem)]" points={points} start={originForDay(trip, placesById, routeDay)}
+                activeId={activeId} onSelect={setActiveId} routeGeometry={selectedDayRoute?.geometry} />
               <div className="grid min-h-[5.5rem] gap-3 px-4 py-4 sm:grid-cols-2 sm:px-5">
-                {routeLoading ? <p className="col-span-full flex items-center gap-2 text-sm font-medium text-abu" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />{t.trip.routeLoading}</p> : routeResult ? (
+                {routeLoading ? <p className="col-span-full flex items-center gap-2 text-sm font-medium text-abu" role="status"><span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />{t.trip.routeLoading}</p> : selectedDayRoute ? (
                   <>
-                    <div className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2.5"><Route size={17} className="shrink-0 text-primary" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-abu">{t.trip.routeDistance}</p><p className="mt-0.5 text-sm font-bold text-tinta">{new Intl.NumberFormat(lang === 'id' ? 'id-ID' : 'en-GB', { maximumFractionDigits: 1 }).format(routeResult.distanceKm)} km</p></div></div>
-                    <div className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2.5"><Clock3 size={17} className="shrink-0 text-primary" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-abu">{t.trip.routeDuration}</p><p className="mt-0.5 text-sm font-bold text-tinta">{routeResult.durationMinutes < 60 ? `${routeResult.durationMinutes} min` : `${Math.floor(routeResult.durationMinutes / 60)} h ${routeResult.durationMinutes % 60} min`}</p></div></div>
+                    <div className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2.5"><Route size={17} className="shrink-0 text-primary" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-abu">{t.trip.routeDistance}</p><p className="mt-0.5 text-sm font-bold text-tinta">{new Intl.NumberFormat(lang === 'id' ? 'id-ID' : 'en-GB', { maximumFractionDigits: 1 }).format(selectedDayRoute.distanceKm)} km</p></div></div>
+                    <div className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2.5"><Clock3 size={17} className="shrink-0 text-primary" /><div><p className="text-[11px] font-semibold uppercase tracking-wide text-abu">{t.trip.routeDuration}</p><p className="mt-0.5 text-sm font-bold text-tinta">{formatDuration(selectedDayRoute.durationSeconds)}</p></div></div>
                   </>
-                ) : <p className="col-span-full self-center text-sm leading-6 text-abu" role={routeError ? 'status' : undefined}>{routeError}</p>}
+                ) : <p className="col-span-full self-center text-sm leading-6 text-abu" role={routeError ? 'status' : undefined}>{routeError || t.trip.routeTooShort}</p>}
               </div>
               <p className="border-t border-garis px-4 py-3 text-xs leading-5 text-abu sm:px-5">{t.trip.straightLine}</p>
             </section>

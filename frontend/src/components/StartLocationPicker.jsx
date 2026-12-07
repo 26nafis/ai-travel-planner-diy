@@ -8,7 +8,7 @@ import Spinner from './Spinner.jsx';
 
 /**
  * value: { type: 'current'|'search'|'pin', label, lat, lng } | null
- * Pencarian awal memakai saran lokasi yang tersedia di aplikasi; pin peta memakai OpenFreeMap.
+ * Pencarian awal memakai saran lokasi yang tersedia di aplikasi; pin dipilih pada peta OpenStreetMap.
  */
 export default function StartLocationPicker({ value, onChange }) {
   const { t } = useLang();
@@ -102,10 +102,9 @@ export default function StartLocationPicker({ value, onChange }) {
       {message && <p role="alert" className="mt-3 rounded-xl bg-accent-50 px-4 py-3 text-sm text-accent-700">{message}</p>}
 
       {value && (
-        <p className="mt-4 flex items-center gap-2 text-sm">
-          <span className="grid h-4 w-4 place-items-center rounded-full border-[3px] border-white bg-tinta ring-1 ring-tinta" />
-          <span className="text-abu">{t.plan.selected}:</span>
-          <span className="font-semibold">{value.label}</span>
+        <p className="mt-4 flex min-w-0 items-start gap-2 text-sm leading-6">
+          <span className="mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border-[3px] border-white bg-tinta ring-1 ring-tinta" />
+          <span className="min-w-0 break-words"><span className="text-abu">{t.plan.selected}: </span><span className="font-semibold">{value.label}</span></span>
         </p>
       )}
       <p className="mt-2 text-xs text-abu">{t.plan.privacy}</p>

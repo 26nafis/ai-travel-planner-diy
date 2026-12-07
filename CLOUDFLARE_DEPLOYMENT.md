@@ -33,13 +33,13 @@ Wrangler akan meminta otorisasi akun Cloudflare di browser. Setelah deploy, buka
 - Endpoint `POST /api/chat` dibatasi 10 permintaan per 60 detik per alamat IP dan lokasi edge melalui Rate Limiting binding Worker. Batas ini bersifat perkiraan dan penghitung tiap lokasi edge terpisah; ini mengurangi spam tetapi bukan batas biaya global.
 - Kuota gratis Workers AI saat ini 10.000 Neurons per hari. Melewati kuota gratis memerlukan Workers Paid dan dikenai biaya; model 70B memiliki tarif token tersendiri. Periksa [harga Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) sebelum menaikkan penggunaan.
 - Pantau Logs/Observability setelah deployment. Worker hanya mencatat kelas kegagalan AI; jangan menambahkan isi chat atau koordinat pengguna ke log.
-- Peta menggunakan OpenFreeMap dan rute memakai server demo OSRM eksternal. Keduanya bukan bagian dari Workers AI dan memiliki kebijakan/availability masing-masing.
+- Peta menggunakan tile raster publik OpenStreetMap dan rute memakai server demo OSRM eksternal. Keduanya bukan bagian dari Workers AI dan memiliki kebijakan/availability masing-masing.
 
 ## Verifikasi pascadeploy
 
 1. Buka `/api/health`; pastikan `ok` dan `aiBound` bernilai `true`.
 2. Buat itinerary, ubah urutan, simpan, muat ulang halaman, lalu pastikan perjalanan tetap ada di browser yang sama.
 3. Kirim permintaan chat seperti “3 hari di Jogja, suka alam dan kuliner”; pastikan hasil hanya menyebut destinasi dari dataset. Jika model gagal, Worker mengembalikan fallback berbasis aturan.
-4. Buka detail perjalanan dan pastikan OpenFreeMap, rute, jarak, dan estimasi waktu muncul. Rute memakai data jalan dan tidak menyertakan lalu lintas langsung.
+4. Buka detail perjalanan dan pastikan peta OpenStreetMap, rute, jarak, dan estimasi waktu muncul. Rute memakai data jalan dan tidak menyertakan lalu lintas langsung.
 
 Catatan: database Supabase, perjalanan lintas perangkat, login, dan endpoint itinerary backend tidak termasuk dalam konfigurasi ini.

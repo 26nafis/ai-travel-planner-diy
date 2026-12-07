@@ -3,7 +3,18 @@ import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useLang } from '../i18n/LanguageContext.jsx';
 
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_STYLE = {
+  version: 8,
+  sources: {
+    'openstreetmap-raster': {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>',
+    },
+  },
+  layers: [{ id: 'openstreetmap-raster', type: 'raster', source: 'openstreetmap-raster' }],
+};
 const EMPTY_ROUTE = { type: 'FeatureCollection', features: [] };
 
 /** points: [{ id, lat, lng, number, color, title, day }], start: { lat, lng, label } */

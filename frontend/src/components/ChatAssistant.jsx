@@ -45,10 +45,27 @@ export default function ChatAssistant() {
   const [busy, setBusy] = useState(false);
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const triggerRef = useRef(null);
+  const panelRef = useRef(null);
+  const [mobileViewport, setMobileViewport] = useState(null);
+  const [mobileMode, setMobileMode] = useState(() => window.matchMedia('(max-width: 639px)').matches);
+
+  const close = () => {
+    setOpen(false);
+    window.requestAnimationFrame(() => triggerRef.current?.focus());
+  };
 
   useEffect(() => {
     if (onPlan) setOpen(false);
   }, [onPlan]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 639px)');
+    const update = () => setMobileMode(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -58,9 +75,56 @@ export default function ChatAssistant() {
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { close(); return; }
+      if (e.key !== 'Tab' || !mobileMode) return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const focusable = [...panel.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) { e.preventDefault(); return; }
+      if (!panel.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [open, mobileMode]);
+
+  useEffect(() => {
+    if (!open || !mobileMode) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [open, mobileMode]);
+
+  // Mobile keyboards change the visual viewport independently of the layout viewport.
+  useEffect(() => {
+    if (!open) return undefined;
+    const viewport = window.visualViewport;
+    const update = () => {
+      if (window.innerWidth >= 640 || !viewport) { setMobileViewport(null); return; }
+      setMobileViewport({ top: viewport.offsetTop, height: viewport.height });
+    };
+    update();
+    viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    return () => {
+      viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -102,19 +166,22 @@ export default function ChatAssistant() {
   // Di halaman Rencanakan ada bilah tombol "Susun itinerary" yang menempel di bawah,
   // jadi widget dinaikkan agar tidak menutupinya.
   const panelPos = onPlan
-    ? 'bottom-56 max-h-[calc(100dvh-16rem)] sm:bottom-44 sm:max-h-[calc(100dvh-13rem)]'
-    : 'bottom-20 max-h-[calc(100dvh-8rem)] sm:bottom-24';
+    ? 'sm:bottom-44 sm:max-h-[calc(100dvh-13rem)]'
+    : 'sm:bottom-24 sm:max-h-[calc(100dvh-8rem)]';
   const fabPos = onPlan ? 'bottom-40 sm:bottom-28' : 'bottom-4 sm:bottom-6';
 
   return (
     <>
       {open && (
         <div
+          ref={panelRef}
           id="chat-assistant-panel"
           role="dialog"
+          aria-modal={mobileMode ? 'true' : undefined}
           aria-label={t.chat.title}
-          className={`fixed left-4 right-4 z-40 flex h-[min(70dvh,30rem)] w-auto max-w-sm flex-col overflow-hidden rounded-2xl border border-garis bg-white shadow-float sm:left-auto sm:right-6 ${panelPos}`}>
-          <div className="flex items-start justify-between gap-3 bg-primary px-4 py-3.5 text-white">
+          style={mobileViewport ? { top: `${mobileViewport.top}px`, height: `${mobileViewport.height}px` } : undefined}
+          className={`fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] w-auto min-w-0 flex-col overflow-hidden bg-white shadow-float sm:inset-x-auto sm:left-auto sm:right-6 sm:top-auto sm:z-40 sm:h-[min(70dvh,30rem)] sm:w-[min(24rem,calc(100vw-3rem))] sm:rounded-2xl sm:border sm:border-garis ${panelPos}`}>
+          <div className="flex shrink-0 items-start justify-between gap-3 bg-primary px-4 pb-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] text-white sm:py-3.5">
             <div className="flex items-center gap-2.5">
               <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15"><Sparkles size={18} /></span>
               <div>
@@ -122,13 +189,13 @@ export default function ChatAssistant() {
                 <p className="text-[11px] text-primary-50">{t.chat.subtitle}</p>
               </div>
             </div>
-            <button type="button" onClick={() => setOpen(false)} aria-label={t.chat.close}
+            <button type="button" onClick={close} aria-label={t.chat.close}
               className="grid min-h-11 min-w-11 place-items-center rounded-full transition-colors hover:bg-white/15">
               <X size={18} />
             </button>
           </div>
 
-          <div ref={listRef} aria-live="polite" className="flex-1 space-y-3 overflow-y-auto bg-surface px-3.5 py-4">
+          <div ref={listRef} aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-surface px-3.5 py-4">
             {messages.length === 0 && (
               <>
                 <Bubble message={{ role: 'assistant', content: t.chat.greeting }} onPlan={goPlan} />
@@ -156,7 +223,7 @@ export default function ChatAssistant() {
             )}
           </div>
 
-          <form onSubmit={onSubmit} className="border-t border-garis bg-white p-3">
+          <form onSubmit={onSubmit} className="shrink-0 border-t border-garis bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="flex items-end gap-2">
               <textarea
                 ref={inputRef}
@@ -167,7 +234,7 @@ export default function ChatAssistant() {
                 onKeyDown={onKeyDown}
                 placeholder={t.chat.placeholder}
                 aria-label={t.chat.placeholder}
-                className="field max-h-24 min-h-[2.75rem] flex-1 resize-none py-2.5 text-sm"
+                className="field max-h-24 min-h-[4rem] min-w-0 flex-1 resize-none py-2.5 text-base sm:min-h-11 sm:text-sm"
               />
               <button type="submit" disabled={!input.trim() || busy}
                 className="btn-primary min-h-11 shrink-0 px-4 py-2.5" aria-label={t.chat.send} aria-busy={busy}>
@@ -182,12 +249,13 @@ export default function ChatAssistant() {
 
       {!onPlan && (
         <button
+          ref={triggerRef}
           type="button"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => { if (open) close(); else setOpen(true); }}
           aria-expanded={open}
           aria-controls="chat-assistant-panel"
           aria-label={open ? t.chat.close : t.chat.open}
-          className={`fixed right-4 z-40 grid h-11 w-11 place-items-center rounded-full px-0 py-0 text-sm font-bold text-white shadow-float transition-colors sm:right-6 sm:inline-flex sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-3.5 ${fabPos} ${
+          className={`fixed right-4 z-40 h-11 w-11 place-items-center rounded-full px-0 py-0 text-sm font-bold text-white shadow-float transition-colors sm:right-6 sm:inline-flex sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-3.5 ${open ? 'hidden' : 'grid'} ${fabPos} ${
             open ? 'bg-tinta hover:bg-tinta/90' : 'bg-primary hover:bg-primary-700'
           }`}>
           {open ? <X size={20} /> : <Sparkles size={20} />}

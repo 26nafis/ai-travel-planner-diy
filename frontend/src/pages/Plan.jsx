@@ -55,6 +55,7 @@ export default function Plan() {
         preferences: prefs,
         language: lang,
       });
+      window.scrollTo({ top: 0, behavior: 'instant' });
       nav(`/perjalanan/${trip.id}`);
     } catch (err) {
       setBusy(false);
